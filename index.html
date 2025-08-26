@@ -1,0 +1,808 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mini Pac-Man (HTML5 Canvas)</title>
+  <style>
+    :root {
+      /* Couleurs personnalisables pour le jeu */
+      --bg:#0b0f1a;
+      --ui:#e9f1ff;
+      --maze:#1e90ff;
+      --pellet:#ffd166;
+      --power:#ffd166;
+      --pac:#ffcf00;
+      --ghost:#ff4b5c;
+    }
+    html, body {
+      height:100%;
+      margin:0;
+      background:var(--bg);
+      color:var(--ui);
+      font-family:system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    }
+    .wrap {
+      max-width:820px;
+      margin:24px auto;
+      padding:0 16px;
+    }
+    h1 {
+      font-size:20px;
+      margin:0 0 12px;
+      font-weight:600;
+    }
+    .hud {
+      display:flex;
+      align-items:center;
+      gap:16px;
+      margin-bottom:12px;
+      flex-wrap:wrap;
+    }
+    .hud .pill {
+      padding:6px 10px;
+      border:1px solid #2b3350;
+      border-radius:999px;
+      background:#0f1527;
+    }
+    button {
+      background:#2b3350;
+      color:var(--ui);
+      border:1px solid #3e4972;
+      border-radius:8px;
+      padding:8px 12px;
+      cursor:pointer;
+    }
+    button:hover {
+      filter:brightness(1.2);
+    }
+    canvas {
+      display:block;
+      background:#031028;
+      border:1px solid #243052;
+      border-radius:10px;
+      image-rendering:pixelated;
+    }
+    .note {
+      opacity:.75;
+      font-size:13px;
+      margin-top:10px;
+    }
+    /* Styles pour l'affichage des tests unitaires (si activé) */
+    /* Styles pour le joystick virtuel */
+    #controls, .joystick {
+      width: 200px;
+      margin: 20px auto;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      gap: 8px;
+      user-select: none;
+    }
+    .joy-btn {
+      font-size: 24px;
+      background:#2b3350;
+      color: var(--ui);
+      border:1px solid #3e4972;
+      border-radius:50%;
+      width: 60px;
+      height: 60px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      cursor:pointer;
+    }
+    .joy-btn:active {
+      filter:brightness(1.2);
+    }
+    #test-results {
+      background:#0f1527;
+      color:var(--ui);
+      padding:12px;
+      margin-top:10px;
+      border:1px solid #243052;
+      border-radius:8px;
+      font-family:monospace;
+      white-space:pre-line;
+      overflow:auto;
+      max-height:300px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Mini Pac-Man (flèches pour bouger)</h1>
+    <div class="hud">
+      <div class="pill">Score: <span id="score">0</span></div>
+      <div class="pill">Vies: <span id="lives">3</span></div>
+      <div class="pill" id="status">Prêt</div>
+      <button id="restart">Rejouer</button>
+    </div>
+    <canvas id="game" width="360" height="360" aria-label="Pac-Man"></canvas>
+    <div class="note">But: mange toutes les pastilles. Les super pastilles rendent le fantôme peureux pendant quelques secondes.</div>
+    <div id="controls" class="joystick">
+      <div></div>
+      <button class="joy-btn" data-dir="UP">▲</button>
+      <div></div>
+      <button class="joy-btn" data-dir="LEFT">◀</button>
+      <div></div>
+      <button class="joy-btn" data-dir="RIGHT">▶</button>
+      <div></div>
+      <button class="joy-btn" data-dir="DOWN">▼</button>
+      <div></div>
+    </div>
+  </div>
+
+  <script>
+  (function() {
+    // --- Paramètres de la grille ---
+    const tileSize = 24;
+    const COLS = 15, ROWS = 15;
+    const W = COLS * tileSize, H = ROWS * tileSize;
+
+    // Codes tuiles: 0 = pastille, 1 = mur, 2 = vide (sans pastille), 3 = super pastille
+    const LEVEL = [
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,3,0,0,0,0,0,0,0,0,0,0,0,3,1],
+      [1,0,1,1,1,0,1,1,1,0,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,1,1,1,0,1,0,1,0,1,1,1,0,1],
+      [1,0,0,0,1,0,0,0,0,0,1,0,0,0,1],
+      [1,0,1,0,1,1,1,0,1,1,1,0,1,0,1],
+      [1,0,0,0,0,0,0,2,0,0,0,0,0,0,1],
+      [1,0,1,0,1,1,1,0,1,1,1,0,1,0,1],
+      [1,0,0,0,1,0,0,0,0,0,1,0,0,0,1],
+      [1,0,1,1,1,0,1,0,1,0,1,1,1,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,1,1,1,0,1,1,1,0,1,1,1,0,1],
+      [1,3,0,0,0,0,0,0,0,0,0,0,0,3,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ];
+
+    // Positions de départ (en coordonnées de tuile)
+    const pacmanStart = { x: 7, y: 11 };
+    const ghostStart  = { x: 7, y: 7 };
+
+    // --- Canvas & HUD ---
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const livesEl = document.getElementById('lives');
+    const statusEl = document.getElementById('status');
+    const restartBtn = document.getElementById('restart');
+
+    canvas.width = W;
+    canvas.height = H;
+
+    // --- Utilitaires ---
+    const now = () => performance.now();
+    const centerOf = (tx, ty) => ({ x: tx * tileSize + tileSize / 2, y: ty * tileSize + tileSize / 2 });
+    const tileAt = (px, py) => ({ tx: Math.floor(px / tileSize), ty: Math.floor(py / tileSize) });
+    const inBounds = (tx, ty) => tx >= 0 && tx < COLS && ty >= 0 && ty < ROWS;
+    const isWall = (tx, ty) => !inBounds(tx, ty) || LEVEL[ty][tx] === 1;
+
+    function pelletsLeft() {
+      let c = 0;
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          if (game.level[y][x] === 0 || game.level[y][x] === 3) c++;
+        }
+      }
+      return c;
+    }
+
+    // --- Entités ---
+    const DIRS = {
+      STOP: { x: 0, y: 0 },
+      LEFT: { x: -1, y: 0 },
+      RIGHT:{ x: 1, y: 0 },
+      UP:   { x: 0, y: -1 },
+      DOWN: { x: 0, y: 1 },
+    };
+    const OPP = (d) => {
+      if (d === DIRS.LEFT) return DIRS.RIGHT;
+      if (d === DIRS.RIGHT) return DIRS.LEFT;
+      if (d === DIRS.UP) return DIRS.DOWN;
+      if (d === DIRS.DOWN) return DIRS.UP;
+      return DIRS.STOP;
+    };
+
+    let game, pac, ghost;
+
+    function newGame() {
+      // Copie profonde du niveau pour restaurer les pastilles
+      game = {
+        level: LEVEL.map(row => row.slice()),
+        score: 0,
+        lives: 3,
+        frightenedUntil: 0,
+        pausedUntil: 0,
+        running: true,
+        lastTime: now(),
+        mouthPhase: 0,
+        win: false,
+        lose: false,
+      };
+      newPac();
+      newGhost();
+      updateHUD();
+      statusEl.textContent = "Go!";
+    }
+
+    function newPac() {
+      const c = centerOf(pacmanStart.x, pacmanStart.y);
+      pac = {
+        x: c.x, y: c.y,
+        dir: DIRS.LEFT,
+        nextDir: DIRS.LEFT,
+        speed: 2.0, // px/frame
+        // rayon légèrement plus grand pour rendre Pac‑Man plus visible
+        radius: tileSize * 0.48,
+        lastDir: DIRS.LEFT,
+      };
+    }
+
+    function newGhost() {
+      const c = centerOf(ghostStart.x, ghostStart.y);
+      ghost = {
+        x: c.x, y: c.y,
+        dir: DIRS.LEFT,
+        speed: 1.8,
+        radius: tileSize * 0.40, isEaten: false, respawnUntil: 0,
+      };
+    }
+
+    function updateHUD() {
+      scoreEl.textContent = game.score;
+      livesEl.textContent = game.lives;
+    }
+
+    // --- Contrôles ---
+    window.addEventListener('keydown', (e) => {
+      const k = e.key;
+      if (k === 'ArrowLeft')  pac.nextDir = DIRS.LEFT;
+      else if (k === 'ArrowRight') pac.nextDir = DIRS.RIGHT;
+      else if (k === 'ArrowUp')    pac.nextDir = DIRS.UP;
+      else if (k === 'ArrowDown')  pac.nextDir = DIRS.DOWN;
+    });
+
+    restartBtn.addEventListener('click', () => {
+      newGame();
+    });
+
+    // Contrôles tactiles pour joystick virtuel
+    const joystick = document.getElementById('controls');
+    function handleJoy(e) {
+      const target = e.target.closest('.joy-btn');
+      if (!target) return;
+      const dir = target.getAttribute('data-dir');
+      if (dir === 'UP') pac.nextDir = DIRS.UP;
+      else if (dir === 'DOWN') pac.nextDir = DIRS.DOWN;
+      else if (dir === 'LEFT') pac.nextDir = DIRS.LEFT;
+      else if (dir === 'RIGHT') pac.nextDir = DIRS.RIGHT;
+      // empêcher le scroll ou les actions par défaut
+      e.preventDefault();
+    }
+    if (joystick) {
+      joystick.addEventListener('touchstart', handleJoy, { passive: false });
+      joystick.addEventListener('mousedown', handleJoy);
+    }
+
+    // --- Logique ---
+    function isAtTileCenter(entity) {
+      const { tx, ty } = tileAt(entity.x, entity.y);
+      const c = centerOf(tx, ty);
+      return Math.abs(entity.x - c.x) < 0.5 && Math.abs(entity.y - c.y) < 0.5;
+    }
+
+    // Détermine si une entité peut se déplacer dans une direction donnée à partir de sa
+    // position actuelle. Au lieu d’examiner seulement une demi-case devant (ce qui
+    // pouvait autoriser le déplacement vers un mur), cette version regarde la case
+    // entière suivante sur la grille. Si la tuile cible est un mur, le mouvement est
+    // interdit. Cette logique est utilisée pour Pac‑Man et le fantôme afin de
+    // prévenir qu’ils entrent dans un mur ou s’y coincent.
+    function canMove(dir, x, y) {
+      // Position de la case actuelle
+      const { tx, ty } = tileAt(x, y);
+      // Calcul de la prochaine case en fonction de la direction
+      const nextTx = tx + dir.x;
+      const nextTy = ty + dir.y;
+      // Si la prochaine case est hors limites ou un mur, on ne peut pas y aller
+      return !isWall(nextTx, nextTy);
+    }
+
+    function alignToCenter(entity) {
+      const { tx, ty } = tileAt(entity.x, entity.y);
+      const c = centerOf(tx, ty);
+      entity.x = c.x;
+      entity.y = c.y;
+    }
+
+    function distanceTiles(ax, ay, bx, by) {
+      // Distance Manhattan
+      return Math.abs(ax - bx) + Math.abs(ay - by);
+    }
+
+    function stepEntity(entity) {
+      entity.x += entity.dir.x * entity.speed;
+      entity.y += entity.dir.y * entity.speed;
+    }
+
+    function updatePac() {
+      // Lorsque Pac‑Man se trouve au centre d’une case, il peut changer de direction
+      if (isAtTileCenter(pac)) {
+        // Essayer de tourner vers la direction demandée si la case suivante n’est pas un mur
+        if (pac.nextDir && canMove(pac.nextDir, pac.x, pac.y)) {
+          // réaligner avant de tourner
+          alignToCenter(pac);
+          pac.dir = pac.nextDir;
+          // mémoriser la dernière direction non nulle pour l’orientation quand il s’arrête
+          pac.lastDir = pac.dir;
+        }
+      }
+      // Si la case suivante dans la direction actuelle est un mur, arrêter Pac‑Man et le réaligner
+      if (!canMove(pac.dir, pac.x, pac.y)) {
+        pac.dir = DIRS.STOP;
+        alignToCenter(pac);
+      } else {
+        // Déplacer Pac‑Man dans sa direction actuelle
+        pac.x += pac.dir.x * pac.speed;
+        pac.y += pac.dir.y * pac.speed;
+      }
+      // Mémoriser la dernière direction prise (pour le dessin) lorsque Pac‑Man est en mouvement
+      if (pac.dir !== DIRS.STOP) {
+        pac.lastDir = pac.dir;
+      }
+      // Consommation des pastilles uniquement lorsque Pac‑Man est au centre d’une case
+      if (isAtTileCenter(pac)) {
+        const { tx, ty } = tileAt(pac.x, pac.y);
+        const t = game.level[ty][tx];
+        if (t === 0) {
+          game.level[ty][tx] = 2; // vide
+          game.score += 10;
+          updateHUD();
+        } else if (t === 3) {
+          game.level[ty][tx] = 2;
+          game.score += 50;
+          game.frightenedUntil = now() + 6000; // 6s
+          updateHUD();
+        }
+      }
+    }
+
+    function legalGhostDirs(g) {
+      const dirs = [DIRS.LEFT, DIRS.RIGHT, DIRS.UP, DIRS.DOWN].filter(d => {
+        if (d === OPP(g.dir)) return false; // éviter demi-tour sauf si bloqué
+        return canMove(d, g.x, g.y);
+      });
+      // Si aucune option, autoriser demi-tour
+      if (dirs.length === 0) {
+        const back = OPP(g.dir);
+        if (canMove(back, g.x, g.y)) return [back];
+        return [DIRS.STOP];
+      }
+      return dirs;
+    }
+
+    function updateGhost() {
+      // Si le fantôme a été mangé, attendre qu’il puisse réapparaître
+      if (ghost.isEaten) {
+        if (now() >= ghost.respawnUntil) {
+          // Réapparaît à son point de départ
+          ghost.isEaten = false;
+          const c = centerOf(ghostStart.x, ghostStart.y);
+          ghost.x = c.x;
+          ghost.y = c.y;
+          ghost.dir = DIRS.LEFT;
+        } else {
+          // Pendant le délai de réapparition, le fantôme ne bouge pas
+          return;
+        }
+      }
+      const frightened = now() < game.frightenedUntil;
+      // Choisir une nouvelle direction uniquement lorsque le fantôme est au centre d’une case
+      if (isAtTileCenter(ghost)) {
+        // Liste des directions possibles (pas de demi‑tour à moins d’être bloqué)
+        const candidates = [DIRS.LEFT, DIRS.RIGHT, DIRS.UP, DIRS.DOWN].filter(d => {
+          if (d === OPP(ghost.dir)) return false;
+          return canMove(d, ghost.x, ghost.y);
+        });
+        // Si aucune direction n’est disponible, autoriser le demi‑tour ou l’arrêt
+        let options = candidates;
+        if (options.length === 0) {
+          const back = OPP(ghost.dir);
+          if (canMove(back, ghost.x, ghost.y)) options = [back];
+          else options = [DIRS.STOP];
+        }
+        // Calculer la meilleure option en fonction de l’état effrayé
+        const { tx: px, ty: py } = tileAt(pac.x, pac.y);
+        let best = options[0];
+        let bestScore = frightened ? -Infinity : Infinity;
+        for (const d of options) {
+          const { tx: ntx, ty: nty } = tileAt(ghost.x, ghost.y);
+          const nextTx = ntx + d.x;
+          const nextTy = nty + d.y;
+          const score = distanceTiles(nextTx, nextTy, px, py);
+          if (!frightened) {
+            if (score < bestScore) { bestScore = score; best = d; }
+          } else {
+            if (score > bestScore) { bestScore = score; best = d; }
+          }
+        }
+        ghost.dir = best;
+      }
+      // Ajuster la vitesse en fonction de l’état effrayé
+      ghost.speed = frightened ? 1.3 : 1.8;
+      // Si la direction actuelle mène à un mur, arrêter et réaligner
+      if (!canMove(ghost.dir, ghost.x, ghost.y)) {
+        ghost.dir = DIRS.STOP;
+        alignToCenter(ghost);
+        return;
+      }
+      // Déplacer le fantôme dans sa direction actuelle
+      ghost.x += ghost.dir.x * ghost.speed;
+      ghost.y += ghost.dir.y * ghost.speed;
+    }
+
+    function entitiesCollide(a, b) {
+      const dx = a.x - b.x, dy = a.y - b.y;
+      const r = a.radius + b.radius * 0.8;
+      return (dx * dx + dy * dy) <= (r * r);
+    }
+
+    function loseLife() {
+      game.lives -= 1;
+      updateHUD();
+      statusEl.textContent = game.lives > 0 ? "Ouch !" : "Game Over";
+      game.pausedUntil = now() + 1200;
+      newPac();
+      newGhost();
+      if (game.lives <= 0) {
+        game.lose = true;
+        game.running = false;
+      }
+    }
+
+    function eatGhost() {
+      game.score += 200;
+      updateHUD();
+      // renvoyer le fantôme à la maison
+      const c = centerOf(ghostStart.x, ghostStart.y);
+      ghost.x = c.x; ghost.y = c.y; ghost.dir = DIRS.LEFT;
+      ghost.isEaten = true;
+      ghost.respawnUntil = now() + 3000;
+    }
+
+    // --- Rendu ---
+    function drawMaze() {
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          const t = game.level[y][x];
+          const px = x * tileSize, py = y * tileSize;
+
+          if (t === 1) {
+            ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--maze');
+            ctx.fillRect(px, py, tileSize, tileSize);
+            // petits traits pour un look néon
+            ctx.strokeStyle = "#a6c8ff";
+            ctx.lineWidth = 1;
+            ctx.strokeRect(px + 0.5, py + 0.5, tileSize - 1, tileSize - 1);
+          } else {
+            // fond vide
+            ctx.fillStyle = "#061534";
+            ctx.fillRect(px, py, tileSize, tileSize);
+
+            // pastilles : ne pas dessiner de pastille sous Pac‑Man ou le fantôme
+            const pacTile = tileAt(pac.x, pac.y);
+            const ghostTile = tileAt(ghost.x, ghost.y);
+            const onEntity = (pacTile.tx === x && pacTile.ty === y) || (!ghost.isEaten && ghostTile.tx === x && ghostTile.ty === y);
+            if (!onEntity) {
+              if (t === 0) {
+                ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--pellet');
+                ctx.beginPath();
+                ctx.arc(px + tileSize / 2, py + tileSize / 2, 3, 0, Math.PI * 2);
+                ctx.fill();
+              } else if (t === 3) {
+                // super pastille avec pulsation
+                const pulse = 4 + 2 * Math.abs(Math.sin(now() / 200));
+                ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--power');
+                ctx.beginPath();
+                ctx.arc(px + tileSize / 2, py + tileSize / 2, pulse, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+          }
+        }
+      }
+    }
+
+    function drawPac() {
+      const frightened = now() < game.frightenedUntil;
+      // Animation bouche
+      game.mouthPhase += 0.15;
+      const mouth = Math.abs(Math.sin(game.mouthPhase)) * 0.35 + 0.15; // 0.15 à 0.5 rad
+
+      let angleStart = 0, angleEnd = Math.PI * 2;
+      // Utiliser la dernière direction pour le dessin si Pac‑Man est à l’arrêt
+      const drawDir = (pac.dir === DIRS.STOP) ? pac.lastDir : pac.dir;
+      // Utiliser la même animation de bouche que lorsqu’il bouge, même lorsqu’il est à l’arrêt,
+      // afin qu’il ne ressemble jamais à une simple pastille.
+      const mouthAngle = mouth;
+      if (drawDir === DIRS.RIGHT) {
+        angleStart = mouthAngle; angleEnd = Math.PI * 2 - mouthAngle;
+      }
+      else if (drawDir === DIRS.LEFT) {
+        angleStart = Math.PI - mouthAngle; angleEnd = Math.PI + mouthAngle;
+      }
+      else if (drawDir === DIRS.UP) {
+        angleStart = -Math.PI / 2 - mouthAngle; angleEnd = -Math.PI / 2 + mouthAngle + Math.PI * 2;
+      }
+      else if (drawDir === DIRS.DOWN) {
+        angleStart = Math.PI / 2 - mouthAngle; angleEnd = Math.PI / 2 + mouthAngle;
+      }
+
+      // Dessiner Pac‑Man en deux étapes pour éviter qu'il ressemble à une pastille ou
+      // qu'il se transforme en triangle à certains moments ou en fonction de la direction.
+      // 1. Dessiner un cercle plein de la couleur de Pac‑Man.
+      const pacColor = getComputedStyle(document.documentElement).getPropertyValue('--pac');
+      // Utiliser la couleur de fond du canvas pour découper la bouche afin qu'elle soit cohérente
+      // même si la palette est modifiée via les variables CSS. Le fallback correspond à la
+      // valeur actuelle utilisée dans le style du canvas (#031028).
+      const bgColor  = getComputedStyle(canvas).backgroundColor || "#031028";
+      ctx.fillStyle = pacColor;
+      ctx.beginPath();
+      ctx.arc(pac.x, pac.y, pac.radius, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.fill();
+      // 2. Découper la bouche en dessinant un secteur de la couleur de fond.
+      // Déterminer l'angle de base selon l'orientation de Pac‑Man
+      let baseAngle;
+      if (drawDir === DIRS.RIGHT) baseAngle = 0;
+      else if (drawDir === DIRS.LEFT) baseAngle = Math.PI;
+      else if (drawDir === DIRS.UP) baseAngle = -Math.PI / 2;
+      else if (drawDir === DIRS.DOWN) baseAngle = Math.PI / 2;
+      // Déterminer les angles de la bouche
+      const startAngle = baseAngle - mouthAngle;
+      const endAngle   = baseAngle + mouthAngle;
+      // Découper la bouche
+      ctx.fillStyle = bgColor;
+      ctx.beginPath();
+      ctx.moveTo(pac.x, pac.y);
+      ctx.arc(pac.x, pac.y, pac.radius + 1, startAngle, endAngle, false);
+      ctx.closePath();
+      ctx.fill();
+      // tracer un contour noir pour accentuer la forme de Pac‑Man et le distinguer des pastilles
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "#000";
+      ctx.beginPath();
+      ctx.arc(pac.x, pac.y, pac.radius, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.stroke();
+      // petit oeil : utiliser l’orientation de drawDir pour placer l’œil même lorsque Pac‑Man est à l’arrêt
+      ctx.fillStyle = "#222";
+      let ex = pac.x, ey = pac.y;
+      if (drawDir === DIRS.RIGHT) { ex += 6; ey -= 6; }
+      else if (drawDir === DIRS.LEFT)  { ex -= 6; ey -= 6; }
+      else if (drawDir === DIRS.UP)    { ex += 6; ey -= 6; }
+      else if (drawDir === DIRS.DOWN)  { ex += 6; ey += 2; }
+      ctx.beginPath(); ctx.arc(ex, ey, 2, 0, Math.PI * 2); ctx.fill();
+      // halo quand super actif
+      if (frightened) {
+        ctx.strokeStyle = "#36ffd1";
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(pac.x, pac.y, pac.radius + 3, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+
+    function drawGhost() {
+      if (ghost.isEaten) return;
+      const frightened = now() < game.frightenedUntil;
+      const body = frightened ? "#2ee6b8" : getComputedStyle(document.documentElement).getPropertyValue('--ghost');
+
+      // corps
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.arc(ghost.x, ghost.y, ghost.radius, Math.PI, 0, false);
+      ctx.lineTo(ghost.x + ghost.radius, ghost.y + ghost.radius * 0.8);
+      // petites vagues
+      for (let i = 2; i >= -2; i--) {
+        if (ghost.isEaten) return;
+        ctx.quadraticCurveTo(
+          ghost.x + (ghost.radius * (i + 0.5) / 2.5),
+          ghost.y + ghost.radius * (i % 2 === 0 ? 1 : 0.8),
+          ghost.x + (ghost.radius * i / 2.5),
+          ghost.y + ghost.radius * 0.8
+        );
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // yeux
+      ctx.fillStyle = "#fff";
+      const ex = ghost.x + ghost.dir.x * 3, ey = ghost.y + ghost.dir.y * 3 - 2;
+      ctx.beginPath(); ctx.arc(ex - 5, ey, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(ex + 5, ey, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#0b1e3a";
+      ctx.beginPath(); ctx.arc(ex - 5 + ghost.dir.x * 2, ey + ghost.dir.y * 2, 1.8, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(ex + 5 + ghost.dir.x * 2, ey + ghost.dir.y * 2, 1.8, 0, Math.PI * 2); ctx.fill();
+    }
+
+    function drawOverlay() {
+      if (game.win || game.lose) {
+        ctx.fillStyle = "rgba(0,0,0,0.55)";
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 28px system-ui, Arial";
+        ctx.textAlign = "center";
+        ctx.fillText(game.win ? "Tu as gagné !" : "Game Over", W / 2, H / 2);
+        ctx.font = "16px system-ui, Arial";
+        ctx.fillText("Clique sur Rejouer", W / 2, H / 2 + 30);
+      }
+    }
+
+    // --- Boucle ---
+    function loop() {
+      const t = now();
+      const dt = t - game.lastTime;
+      game.lastTime = t;
+
+      // Update
+      if (game.running) {
+        if (t >= game.pausedUntil) {
+          updatePac();
+          updateGhost();
+
+          // Collisions
+          if (entitiesCollide(pac, ghost)) {
+            if (t < game.frightenedUntil) eatGhost();
+            else loseLife();
+          }
+
+          // Victoire ?
+          if (pelletsLeft() === 0) {
+            game.win = true;
+            game.running = false;
+            statusEl.textContent = "Victoire !";
+          }
+        }
+      }
+
+      // Draw
+      ctx.clearRect(0, 0, W, H);
+      drawMaze();
+      drawPac();
+      drawGhost();
+      drawOverlay();
+
+      requestAnimationFrame(loop);
+    }
+
+    // Exposer certaines fonctions et variables pour les tests unitaires
+    Object.defineProperty(window, 'pacmanGame', {
+      value: {
+        get game() { return game; },
+        get pac() { return pac; },
+        get ghost() { return ghost; },
+        updatePac: updatePac,
+        updateGhost: updateGhost,
+        newGame: newGame,
+        DIRS: DIRS,
+        centerOf: centerOf,
+        pacmanStart: pacmanStart,
+        ghostStart: ghostStart,
+        eatGhost: eatGhost,
+        entitiesCollide: entitiesCollide
+      },
+      writable: false,
+      configurable: false,
+    });
+
+    // Fonction de tests unitaires
+    function runTests() 
+{
+      // Réinitialiser le jeu pour que les entités soient à leurs positions initiales
+      pacmanGame.newGame();
+      const wrap = document.querySelector('.wrap');
+      const outputEl = document.createElement('div');
+      outputEl.id = 'test-results';
+      wrap.appendChild(outputEl);
+      const results = [];
+      function assert(condition, description) {
+        results.push({ description: description, status: condition ? 'PASS' : 'FAIL' });
+      }
+      // Test 1 : dimensions de la grille
+      assert(pacmanGame.game.level.length === ROWS, 'Nombre de lignes correct');
+      assert(pacmanGame.game.level[0].length === COLS, 'Nombre de colonnes correct');
+      // Test 2 : positions initiales de Pac-Man et du fantôme
+      const startPac = centerOf(pacmanStart.x, pacmanStart.y);
+      const startGhost = centerOf(ghostStart.x, ghostStart.y);
+      assert(Math.round(pacmanGame.pac.x) === Math.round(startPac.x) && Math.round(pacmanGame.pac.y) === Math.round(startPac.y), 'Position initiale de Pac-Man correcte');
+      assert(Math.round(pacmanGame.ghost.x) === Math.round(startGhost.x) && Math.round(pacmanGame.ghost.y) === Math.round(startGhost.y), 'Position initiale du fantôme correcte');
+      
+      // Test 3 : Pac ne traverse pas un mur en direction bloquée
+      function findPelletWithWall() {
+        for (let y = 0; y < ROWS; y++) {
+          for (let x = 0; x < COLS; x++) {
+            if (pacmanGame.game.level[y][x] === 0) {
+              const dirsToCheck = [pacmanGame.DIRS.UP, pacmanGame.DIRS.DOWN, pacmanGame.DIRS.LEFT, pacmanGame.DIRS.RIGHT];
+              for (const d of dirsToCheck) {
+                const nx = x + d.x;
+                const ny = y + d.y;
+                if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS || pacmanGame.game.level[ny][nx] === 1) {
+                  return { pos: { x, y }, dir: d };
+                }
+              }
+            }
+          }
+        }
+        return null;
+      }
+      const pw = findPelletWithWall();
+      if (pw) {
+        pacmanGame.pac.dir = pacmanGame.DIRS.STOP;
+        pacmanGame.pac.nextDir = pw.dir;
+        const c2 = centerOf(pw.pos.x, pw.pos.y);
+        pacmanGame.pac.x = c2.x;
+        pacmanGame.pac.y = c2.y;
+        pacmanGame.updatePac();
+        assert(pacmanGame.pac.dir === pacmanGame.DIRS.STOP && Math.round(pacmanGame.pac.x) === Math.round(c2.x) && Math.round(pacmanGame.pac.y) === Math.round(c2.y), 'Pac ne traverse pas un mur');
+      } else {
+        assert(false, 'Aucune pastille adjacente à un mur trouvée pour le test');
+      }
+      // Test 4 : Vérifier que le fantôme est marqué comme mangé et a une réapparition programmée
+      pacmanGame.newGame();
+      // forcer l'état effrayé pour que Pac‑Man puisse manger le fantôme
+      pacmanGame.game.frightenedUntil = performance.now() + 1000;
+      // placer Pac‑Man sur le fantôme pour provoquer une collision
+      pacmanGame.pac.x = pacmanGame.ghost.x;
+      pacmanGame.pac.y = pacmanGame.ghost.y;
+      // Mettre à jour les entités
+      pacmanGame.updatePac();
+      pacmanGame.updateGhost();
+      // Simuler la détection de collision et l’absorption du fantôme
+      if (pacmanGame.entitiesCollide(pacmanGame.pac, pacmanGame.ghost)) {
+        pacmanGame.eatGhost();
+      }
+      assert(pacmanGame.ghost.isEaten === true, 'Fantôme marqué comme mangé après collision');
+      assert(pacmanGame.ghost.respawnUntil > performance.now(), 'Un délai de réapparition est défini pour le fantôme');
+pacmanGame.newGame();
+      // Test 5 : Pac mange une pastille et le score augmente
+      function findPellet() {
+        for (let y = 0; y < ROWS; y++) {
+          for (let x = 0; x < COLS; x++) {
+            if (pacmanGame.game.level[y][x] === 0) return { x, y };
+          }
+        }
+        return null;
+      }
+      const ppos = findPellet();
+      if (ppos) {
+        pacmanGame.pac.dir = pacmanGame.DIRS.STOP;
+        pacmanGame.pac.nextDir = pacmanGame.DIRS.STOP;
+        const c = centerOf(ppos.x, ppos.y);
+        pacmanGame.pac.x = c.x;
+        pacmanGame.pac.y = c.y;
+        const oldScore = pacmanGame.game.score;
+        pacmanGame.updatePac();
+        assert(pacmanGame.game.score === oldScore + 10 || pacmanGame.game.score === oldScore + 50, 'Score augmenté après avoir mangé une pastille');
+        assert(pacmanGame.game.level[ppos.y][ppos.x] === 2, 'Pastille disparue après être mangée');
+      } else {
+        assert(false, 'Une pastille doit exister dans le niveau');
+      }
+      // Affichage des résultats
+      outputEl.textContent = results.map(r => `${r.status} - ${r.description}`).join('\n');
+    }
+
+
+    // Lancer le jeu et la boucle
+    newGame();
+    loop();
+    // Si la page est en mode test (paramètre ?test=1), exécuter les tests
+    if (window.location.search.includes('test=1')) {
+      // Petite pause pour laisser le jeu s'initialiser
+      setTimeout(runTests, 50);
+    }
+  })();
+  </script>
+</body>
+</html>
